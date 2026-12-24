@@ -1,0 +1,23 @@
+微明额度桥（weiming_bridge）第三方声明
+
+1. Heeler — Copyright its contributors — Apache License 2.0
+   https://github.com/ZingerLittleBee/Heeler
+
+   builtin/claude_code.py、builtin/codex.py、builtin/antigravity.py、builtin/common.py 里的对话记录
+   扫描与去重（Claude 同一消息多次写入取最完整一份、Codex 分叉 / 子代理会话重放不重复计），
+   pricing.py 里的估价规则（长上下文档、fast / flex 档、缓存读写价），以及 payload.py 里只有总数的
+   旧记录的推算，移植自 herdr-quota（herdrquota.py），后者移植自 Heeler 的
+   plugin/src/usage（claude-scanner.js、codex-scanner.js、pricing.js）。有改动：改为输出微明插件协议
+   的 usage 行，记录 id 加了工具前缀。
+
+   Licensed under the Apache License, Version 2.0 (the "License"); you may not use these files except in
+   compliance with the License. You may obtain a copy of the License at
+   http://www.apache.org/licenses/LICENSE-2.0
+   Unless required by applicable law or agreed to in writing, software distributed under the License is
+   distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+2. LiteLLM — Copyright (c) 2023 Berri AI — MIT License
+   data/pricing.json 来自 LiteLLM 的 model_prices_and_context_window.json（经 Heeler / herdr-quota 转换），
+   许可全文见 data/pricing.LICENSE。
+
+3. data/prices-cny.json 是从各厂商官方价格页人工抄录的人民币标价，来源网址和核对日期写在文件里。

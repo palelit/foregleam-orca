@@ -1,0 +1,77 @@
+{
+  "currency": "CNY",
+  "unit": "每百万 token（perMTok）",
+  "note": "国产模型官方人民币标价。只收录从官方价格页核实过的条目，每条注明来源和核对日期；核实不了的不收录（不编价格）。没写 cacheRead / cacheWrite 的按输入价计算（偏高，不会算成免费）。",
+  "checked": "2026-12-17",
+  "sources": {
+    "deepseek": {
+      "url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing",
+      "checked": "2026-12-17",
+      "note": "页面未标更新日期。高峰（北京时间工作日 9:00–12:00、14:00–18:00，法定节假日除外）为标价，其余时段为半价。额度桥按星期和钟点判断高峰，不识别法定节假日。"
+    },
+    "qwen": {
+      "url": "https://help.aliyun.com/zh/model-studio/billing-for-model-studio",
+      "checked": "2026-12-17",
+      "note": "阿里云百炼，北京地域原价（不含活动折扣）。阶梯按单次请求的输入 token 数（含缓存）。页面写明显式缓存创建按输入价 125%、命中按 10%，但未列文本模型的具体缓存价，这里不填，缓存按输入价计。思考模式输出价不同的模型（如 qwen-plus）未收录。"
+    }
+  },
+  "models": {
+    "deepseek-flash": {
+      "provider": "deepseek", "source": "deepseek",
+      "aliases": ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"],
+      "perMTok": {"input": 2, "cacheRead": 0.04, "output": 8},
+      "offPeak": {"factor": 0.5, "tz": "Asia/Shanghai", "peakWeekdays": [0, 1, 2, 3, 4], "peakHours": [[9, 12], [14, 18]]}
+    },
+    "deepseek-v4-pro": {
+      "provider": "deepseek", "source": "deepseek",
+      "perMTok": {"input": 9, "cacheRead": 0.3, "output": 27},
+      "offPeak": {"factor": 0.5, "tz": "Asia/Shanghai", "peakWeekdays": [0, 1, 2, 3, 4], "peakHours": [[9, 12], [14, 18]]}
+    },
+    "qwen3.7-plus": {
+      "provider": "qwen", "source": "qwen", "aliases": ["qwen3.7-plus-2026-05-26"],
+      "tiers": [{"upTo": 256000, "input": 2, "output": 8}, {"upTo": 1000000, "input": 6, "output": 24}]
+    },
+    "qwen3.6-plus": {
+      "provider": "qwen", "source": "qwen",
+      "tiers": [{"upTo": 256000, "input": 2, "output": 12}, {"upTo": 1000000, "input": 8, "output": 48}]
+    },
+    "qwen3.5-plus": {
+      "provider": "qwen", "source": "qwen",
+      "tiers": [{"upTo": 128000, "input": 0.8, "output": 4.8}, {"upTo": 256000, "input": 2, "output": 12},
+                {"upTo": 1000000, "input": 4, "output": 24}]
+    },
+    "qwen3.8-flash": {
+      "provider": "qwen", "source": "qwen",
+      "perMTok": {"input": 0.8, "output": 2.7}
+    },
+    "qwen3.7-flash": {
+      "provider": "qwen", "source": "qwen", "aliases": ["qwen3.7-flash-2026-07-15"],
+      "tiers": [{"upTo": 32000, "input": 0.2, "output": 0.8}, {"upTo": 256000, "input": 0.6, "output": 2.4},
+                {"upTo": 1000000, "input": 1.2, "output": 4.8}]
+    },
+    "qwen3.6-flash": {
+      "provider": "qwen", "source": "qwen",
+      "tiers": [{"upTo": 256000, "input": 1.2, "output": 7.2}, {"upTo": 1000000, "input": 4.8, "output": 28.8}]
+    },
+    "qwen3.5-flash": {
+      "provider": "qwen", "source": "qwen",
+      "tiers": [{"upTo": 128000, "input": 0.2, "output": 2}, {"upTo": 256000, "input": 0.8, "output": 8},
+                {"upTo": 1000000, "input": 1.2, "output": 12}]
+    },
+    "qwen-flash": {
+      "provider": "qwen", "source": "qwen", "aliases": ["qwen-flash-2025-07-28"],
+      "tiers": [{"upTo": 128000, "input": 0.15, "output": 1.5}, {"upTo": 256000, "input": 0.6, "output": 6},
+                {"upTo": 1000000, "input": 1.2, "output": 12}]
+    },
+    "qwen4-max": {"provider": "qwen", "source": "qwen", "perMTok": {"input": 10, "output": 30}},
+    "qwen3.8-max": {"provider": "qwen", "source": "qwen", "perMTok": {"input": 12, "output": 36}},
+    "qwen3.7-max": {"provider": "qwen", "source": "qwen", "aliases": ["qwen3.7-max-2026-05-20"],
+                    "perMTok": {"input": 12, "output": 36}},
+    "qwen-max": {"provider": "qwen", "source": "qwen", "perMTok": {"input": 2.4, "output": 9.6}}
+  },
+  "unverified": {
+    "moonshot": "https://platform.kimi.com/docs/pricing/chat 的价格表抓取时为空，未收录。",
+    "zhipu": "https://open.bigmodel.cn/pricing 是脚本渲染页面，抓取不到价格，未收录。",
+    "minimax / doubao / 其他": "未核对，未收录。"
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "manifestVersion": 2,
+  "id": "weiming-bridge",
+  "name": "Foregleam 微明 · Quota Bridge",
+  "version": "0.1.0",
+  "description": "Starts and watches the Foregleam quota bridge in Orca: encrypts the quota and token usage of Claude Code, Codex, Gemini and others and sends it to your own cloud drive (Koofr, Jianguoyun, any WebDAV) or LAN, for the Foregleam iPhone app.",
+  "author": {
+    "name": "Foregleam"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/palelit/foregleam-orca",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker/main.mjs",
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "weiming",
+        "title": "Foregleam 微明",
+        "icon": "cloud",
+        "entry": "panel/index.html",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "weiming.syncNow",
+        "title": "Foregleam 微明: Sync now"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "weiming",
+        "text": "Foregleam 微明",
+        "icon": "cloud",
+        "tone": "neutral",
+        "tooltip": "Foregleam quota bridge",
+        "command": "weiming.syncNow"
+      }
+    ],
+    "settings": [
+      {
+        "key": "keepRunningOnExit",
+        "title": "Keep the bridge running after Orca quits",
+        "description": "When off, quitting Orca (or disabling this plugin) stops the bridge.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "autoRestart",
+        "title": "Restart the bridge if it stops",
+        "description": "Only while Orca runs. After you click Stop in the panel it stays stopped until you click Start.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "pollSeconds",
+        "title": "Check interval (seconds)",
+        "type": "integer",
+        "default": 45,
+        "minimum": 30,
+        "maximum": 60
+      },
+      {
+        "key": "lanEnabled",
+        "title": "Turn on the LAN service",
+        "description": "Lets the phone read directly when it is on the same Wi-Fi.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "lanPort",
+        "title": "LAN port",
+        "type": "integer",
+        "default": 4188,
+        "minimum": 1024,
+        "maximum": 65535
+      },
+      {
+        "key": "pythonPath",
+        "title": "Python path",
+        "description": "Leave empty to try py -3, python and python3 in turn.",
+        "type": "string",
+        "default": "",
+        "maxLength": 500,
+        "placeholder": "Find automatically"
+      },
+      {
+        "key": "bridgePath",
+        "title": "External bridge path (development)",
+        "description": "Leave empty to use the bundled bridge. Accepts quota_bridge.py or its folder.",
+        "type": "string",
+        "default": "",
+        "maxLength": 500,
+        "placeholder": "Bundled"
+      }
+    ]
+  }
+}
