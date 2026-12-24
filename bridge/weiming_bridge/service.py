@@ -373,7 +373,7 @@ def build_info() -> dict:
     if _BUILD is None:
         root = Path(__file__).resolve().parent
         h, newest = hashlib.sha256(), 0.0
-        for p in sorted([*root.rglob("*.py"), *root.rglob("*.json")]):
+        for p in sorted([*root.rglob("*.py"), *root.rglob("*.json")], key=lambda p: p.relative_to(root).as_posix()):
             if "__pycache__" in p.parts:
                 continue
             h.update(p.relative_to(root).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
@@ -440,13 +440,21 @@ def start(home: Path, entry: Path, serve_args: list, lan: bool, port: int, upgra
     return result
 
 
+def _outside_command(home: Path, inner: str, environ) -> str:
+    """WMI 起的进程拿不到当前的环境变量：把 WEIMING_* 都用 cmd 设好再运行 inner。
+    少带一个 WEIMING_BRIDGE_CONFIG，额度桥就会去读默认的那份配置。"""
+    env = {k: v for k, v in environ.items() if k.upper().startswith("WEIMING_") and not set(v) & set('"\r\n')}
+    env.update(WEIMING_HOME=str(home), PYTHONIOENCODING="utf-8", WEIMING_NO_WMI="1")
+    return 'cmd /d /s /c "' + "".join(f'set "{k}={v}"&& ' for k, v in env.items()) + inner + '"'
+
+
 def _spawn_outside_job(home: Path, entry: Path, serve_args: list, exe: Path) -> dict | None:
     """Windows：用 WMI（Win32_Process.Create）在当前作业对象外面跑一次 `quota_bridge.py start`，
-    由它按正常方式拉起常驻进程。WMI 起的进程不继承环境变量，用 cmd 先设好；WEIMING_NO_WMI 防止再绕一圈。
+    由它按正常方式拉起常驻进程。WEIMING_NO_WMI 防止再绕一圈。
     WMI 不可用返回 None（调用方退回老办法）。"""
     started = time.time()
     inner = subprocess.list2cmdline([str(exe), str(entry), "start"] + list(serve_args))
-    cmd = f'cmd /d /c "set WEIMING_HOME={home}&& set PYTHONIOENCODING=utf-8&& set WEIMING_NO_WMI=1&& {inner}"'
+    cmd = _outside_command(home, inner, os.environ)
     script = ("$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
               "-Arguments @{CommandLine=$env:WM_CMD; CurrentDirectory=$env:WM_CWD}; exit [int]$r.ReturnValue")
     try:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import secrets
+import socketserver
 import sys
 import time
 import urllib.error
@@ -167,7 +168,15 @@ def make_handler(token: str, v2_blob=None):
     return Handler
 
 
+class LanServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        """自带的实现会用 getfqdn 反查主机名：有些网络下（常见于 macOS）要卡几十秒，额度桥就像启动失败。
+        查到的名字这里用不到，跳过。"""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def serve_lan(port: int, token: str, v2_blob=None, host: str = "0.0.0.0") -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), make_handler(token, v2_blob))
-    server.daemon_threads = True
-    return server
+    return LanServer((host, port), make_handler(token, v2_blob))

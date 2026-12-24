@@ -9,6 +9,7 @@ import json
 import os
 import secrets
 import socket
+import threading
 import urllib.parse
 
 from .util import config_path
@@ -61,11 +62,19 @@ def lan_ips() -> list[str]:
         s.close()
     except OSError:
         pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ips.add(info[4][0])
-    except OSError:
-        pass
+    # 再按主机名找其他网卡的地址。有些网络下（常见于 macOS）解析本机名要卡几十秒，最多等 1 秒，等不到就只用上面那个
+    more: list[str] = []
+
+    def resolve() -> None:
+        try:
+            more.extend(info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
+        except OSError:
+            pass
+
+    t = threading.Thread(target=resolve, daemon=True)
+    t.start()
+    t.join(1)
+    ips.update(more)
     return sorted(ip for ip in ips if not ip.startswith("127."))
 
 
