@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import VERSION, payload as v2
+from . import VERSION, accounts, payload as v2
 from .builtin import dirs
 from .i18n import L, info as lang_info
 from .config import lan_payload, load_config, pairing_payload, private_ips
@@ -573,6 +573,8 @@ def status(home: Path, cfg: dict | None = None) -> dict:
               # 手动添加的数据目录（一个账号一个配置目录时）和能添加目录的工具
               "extraDirs": dirs.listing(cfg),
               "dirTools": dirs.tools(),
+              # 有额度的账号（每个工具的主账号是 1）；改名用 accounts 命令
+              "accounts": [],
               # 界面语言：setting 是用户选的（auto / zh / en），effective 是实际用的
               "lang": lang_info(cfg),
               "plugins": []}
@@ -586,6 +588,7 @@ def status(home: Path, cfg: dict | None = None) -> dict:
                 result["webdav"]["lastUpload"] = _upload_view(u)
             runs = ledger.plugin_runs()
             totals = ledger.plugin_totals()
+            result["accounts"] = accounts.listing(ledger)
             engine = Engine(ledger, home, cfg)
             known = {p.id: p for p in engine.plugins()}
             for pid in list(known) + sorted(set(runs) - set(known)):

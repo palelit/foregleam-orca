@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS records(
 CREATE INDEX IF NOT EXISTS records_ts ON records(ts);
 CREATE INDEX IF NOT EXISTS records_origin ON records(origin);
 CREATE TABLE IF NOT EXISTS quotas(id TEXT, plugin TEXT, read_at INTEGER, data TEXT, PRIMARY KEY(id, plugin));
+CREATE TABLE IF NOT EXISTS accounts(tool TEXT, n INTEGER, key TEXT, name TEXT, suggested TEXT,
+    PRIMARY KEY(tool, n), UNIQUE(tool, key));
 CREATE TABLE IF NOT EXISTS model_names(model TEXT PRIMARY KEY, plugin TEXT, data TEXT);
 CREATE TABLE IF NOT EXISTS plugin_prices(model TEXT, plugin TEXT, data TEXT, at INTEGER, PRIMARY KEY(model, plugin));
 CREATE TABLE IF NOT EXISTS plugin_runs(plugin TEXT PRIMARY KEY, ok INTEGER, last_run INTEGER, last_ok INTEGER,
@@ -115,6 +117,53 @@ class Ledger:
         with self.lock:
             rows = self.db.execute("SELECT id, plugin, read_at, data FROM quotas").fetchall()
         return [(qid, plugin, json.loads(data)) for qid, plugin, _, data in rows]
+
+    # 多账号（见 accounts.py）。key 是账号标识的摘要，主账号是空字符串；name 是用户在额度桥里起的，suggested 是插件给的
+
+    def place_account(self, tool: str, key: str, suggested: str | None, limit: int) -> int | None:
+        """这个账号的编号；没见过就排一个新的（主账号固定是 1）。超过上限返回 None。"""
+        with self.lock:
+            row = self.db.execute("SELECT n, suggested FROM accounts WHERE tool=? AND key=?", (tool, key)).fetchone()
+            if not row:
+                if key:
+                    # 一条语句里取号并写入：命令行和后台服务同时写也不会撞号
+                    self.db.execute("INSERT OR IGNORE INTO accounts(tool, n, key) "
+                                    "SELECT ?, COALESCE((SELECT MAX(n) FROM accounts WHERE tool=?), 1) + 1, ? "
+                                    "WHERE (SELECT COUNT(*) FROM accounts WHERE tool=?) < ?", (tool, tool, key, tool, limit))
+                else:
+                    self.db.execute("INSERT OR IGNORE INTO accounts(tool, n, key) VALUES(?, 1, '')", (tool,))
+                self.db.commit()
+                row = self.db.execute("SELECT n, suggested FROM accounts WHERE tool=? AND key=?", (tool, key)).fetchone()
+                if not row:
+                    return None
+            if suggested and suggested != row[1]:
+                self.db.execute("UPDATE accounts SET suggested=? WHERE tool=? AND n=?", (suggested, tool, row[0]))
+                self.db.commit()
+                self.version += 1
+            return row[0]
+
+    def accounts(self) -> dict:
+        """{(工具, 编号): 名字或 None}，用户起的优先于插件给的。"""
+        with self.lock:
+            rows = self.db.execute("SELECT tool, n, COALESCE(name, suggested) FROM accounts").fetchall()
+        return {(tool, n): name for tool, n, name in rows}
+
+    def name_account(self, tool: str, n: int, name: str | None) -> None:
+        with self.lock:
+            if n == 1:
+                self.db.execute("INSERT OR IGNORE INTO accounts(tool, n, key) VALUES(?, 1, '')", (tool,))
+            self.db.execute("UPDATE accounts SET name=? WHERE tool=? AND n=?", (name, tool, n))
+            self.db.commit()
+            self.version += 1
+
+    def forget_account(self, tool: str, n: int) -> None:
+        with self.lock:
+            for qid, plugin, q in self.quotas():
+                if q["tool"] == tool and q.get("acct", 1) == n:
+                    self.db.execute("DELETE FROM quotas WHERE id=? AND plugin=?", (qid, plugin))
+            self.db.execute("DELETE FROM accounts WHERE tool=? AND n=?", (tool, n))
+            self.db.commit()
+            self.version += 1
 
     def put_model_names(self, items, plugin: str) -> None:
         with self.lock:

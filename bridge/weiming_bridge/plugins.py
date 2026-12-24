@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .i18n import L
 
-from . import protocol
+from . import accounts, protocol
 from .builtin import TOOLS as BUILTIN_TOOLS, builtins
 from .ledger import Ledger
 from .util import DAY_MS, iso_local, log, now_ms
@@ -161,7 +161,8 @@ class Engine:
         if usage:
             self.ledger.add_records(usage, plugin_id)
         if quotas:
-            self.ledger.put_quotas(quotas, plugin_id)
+            placed = [accounts.place(self.ledger, q) for q in quotas]
+            self.ledger.put_quotas([q for q in placed if q], plugin_id)
         if names:
             self.ledger.put_model_names(names, plugin_id)
         if prices:

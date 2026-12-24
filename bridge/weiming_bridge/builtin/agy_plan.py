@@ -63,6 +63,8 @@ def run(ctx, ask=ask) -> dict:
     for qid, plugin, q in ctx.engine.ledger.quotas():
         if q.get("tool") != TOOL_ID or plugin == ID or ctx.now_ms - q["readAt"] > FRESH_MS:
             continue
+        if q.get("acct"):  # agy 只知道它自己登录的那个（主账号），别的账号不套用
+            continue
         if q.get("plan"):  # 别的来源已经知道套餐，不用再问
             return {}
         if qid not in newest or newest[qid]["readAt"] < q["readAt"]:

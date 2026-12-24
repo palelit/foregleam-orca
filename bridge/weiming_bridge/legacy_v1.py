@@ -38,8 +38,10 @@ def read_quota() -> dict:
     except (OSError, ValueError):
         out["error"] = "Orca 的用量文件读不了"
         return out
-    order = 0
-    for key, series in (data.get("series") or {}).items():
+    order, seen = 0, set()
+    # v1 没有账号的概念：每个窗口只给一份，优先 default（系统里登录的那个）
+    ordered = sorted((data.get("series") or {}).items(), key=lambda kv: "|default|" not in kv[0])
+    for key, series in ordered:
         parts = key.split("|")
         if len(parts) < 4:
             continue
@@ -51,6 +53,9 @@ def read_quota() -> dict:
         read_at, used, reset_at = (points[-1] + [None, None, None])[:3]
         if reset_at is None:  # 没有重置时间的窗口（没用过）跳过
             continue
+        if (agent, window) in seen:
+            continue
+        seen.add((agent, window))
         service, abbr, win = mapped
         out["items"].append({
             "id": f"{agent}.{window}",

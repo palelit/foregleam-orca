@@ -1,28 +1,39 @@
-# 微明额度桥协议 v1（草案）
+# Foregleam quota bridge protocol
 
-额度桥（`quota_bridge.py`）是独立程序，不依赖任何 IDE。它从**插件**收集 AI 编程工具的用量和额度，去重、估价、汇总后加密，传给手机上的微明（坚果云 WebDAV 或同一 Wi-Fi）。
+[简体中文](PROTOCOL.zh-CN.md)
+
+To connect your own tool or editor, start with the [integration guide](https://github.com/palelit/foregleam-bridge/blob/main/docs/integration.md), which has steps and examples. This page is the full reference.
+
+| Part | Who needs it | Stability |
+|---|---|---|
+| 1. Tool → bridge (protocol 1) | Authors of AI tools | **Stable.** Optional fields may be added; existing ones are not changed or removed. An incompatible change gets a new protocol number |
+| 2. Bridge → app (payload v2) | Anyone who wants to know what is sent | Public, but **may change**. Integrate through part 1 |
+| 3. Model names | Anyone who wonders where names come from | Rules change as new models appear |
+| 4. Command line | Authors of editor plugins | **Stable.** Commands and returned fields may be added; ignore fields you don't know |
+
+The bridge (`quota_bridge.py`) is a standalone program that doesn't depend on any IDE. It collects usage and quotas of AI coding tools from **plugins**, removes duplicates, estimates costs, sums everything up, encrypts it and sends it to Foregleam on your phone, through your own WebDAV drive (such as Koofr or Jianguoyun) or the same Wi-Fi.
 
 ```
-各工具的本地记录 ──► 插件（内置 / 第三方 / 用户自写）── JSONL ──► 额度桥 ──► 加密 ──► 坚果云 / 局域网 ──► 微明 App
+tools' local records ─► plugins (built-in / third-party / your own) ─ JSONL ─► bridge ─► encrypted ─► drive / LAN ─► Foregleam app
 ```
 
-- 插件只负责「把某个工具的记录翻译成统一格式」。去重、价格、汇总、货币、加密、上传都由额度桥做。
-- App 不认识任何具体工具，只按本协议的通用字段显示。新工具接入不需要更新 App。
-- 插件运行在电脑上。App 只接收数据，不下载、不执行代码。
+- A plugin only translates one tool's records into the common format. Duplicates, prices, totals, currencies, encryption and uploads are the bridge's job.
+- The app knows no specific tool and only shows the generic fields below, so a new tool needs no app update.
+- Plugins run on the computer. The app only receives data; it never downloads or runs code.
 
 ---
 
-## 第一部分：插件 → 额度桥
+## Part 1: Tool → bridge
 
-### 1. 插件目录
+### 1. Plugin folder
 
 ```
 ~/.weiming/plugins/<plugin-id>/
   weiming-plugin.json
-  （插件自己的程序文件）
+  (the plugin's own files)
 ```
 
-`weiming-plugin.json`：
+`weiming-plugin.json`:
 
 ```json
 {
@@ -39,36 +50,36 @@
 }
 ```
 
-| 字段 | 必填 | 说明 |
+| Field | Required | Description |
 |---|---|---|
-| `protocol` | 是 | 固定 `1` |
-| `id` | 是 | `[a-z0-9-]{1,32}`，和目录名一致；不能和内置插件重名（`claude-code`、`codex`、`antigravity`、`opencode`、`muse`、`herdr-history`、`orca`、`herdr-usage`、`agy-plan`） |
-| `command` | 是 | 在插件目录里执行的命令（数组，不经过 shell） |
-| `interval` | 否 | 调用间隔秒数，默认 60，最小 30 |
-| `provides` | 是 | `usage`、`quota` 中的一个或两个 |
-| `tools` | 否 | 该插件产出的工具的显示信息；`color` 为 `#RRGGBB` |
+| `protocol` | Yes | Always `1` |
+| `id` | Yes | `[a-z0-9-]{1,32}`, same as the folder name. Must not be a built-in plugin's id (`claude-code`, `codex`, `antigravity`, `opencode`, `muse`, `herdr-history`, `orca`, `herdr-usage`, `agy-plan`) |
+| `command` | Yes | The command to run in the plugin folder (an array, no shell) |
+| `interval` | No | Seconds between runs. Default 60, minimum 30 |
+| `provides` | Yes | `usage`, `quota` or both |
+| `tools` | No | How to display the tools this plugin reports. `color` is `#RRGGBB` |
 
-### 2. 调用方式
+### 2. How it is run
 
-额度桥按 `interval` 调用 `command`，工作目录是插件目录。环境变量：
+The bridge runs `command` every `interval` seconds in the plugin folder, with these environment variables:
 
-| 变量 | 含义 |
+| Variable | Meaning |
 |---|---|
 | `WEIMING_PROTOCOL` | `1` |
-| `WEIMING_STATE_DIR` | 插件可写的私有目录，用来存读取进度（文件偏移等） |
-| `WEIMING_SINCE` | 建议只输出这个时间（ISO 8601）之后的记录；首次运行为 35 天前 |
+| `WEIMING_STATE_DIR` | A private folder the plugin can write to, for example to remember file offsets |
+| `WEIMING_SINCE` | A hint: only records after this time (ISO 8601) are needed. 35 days ago on the first run |
 
-- 插件把结果写到 **stdout，每行一个 JSON 对象**（JSONL，UTF-8）。日志写 stderr。
-- 超时 60 秒；非 0 退出码视为本次失败，已输出的行仍然采用。
-- 同一条记录重复输出没关系：额度桥按 `id` 去重。
+- Write results to **stdout, one JSON object per line** (JSONL, UTF-8). Write logs to stderr.
+- The time limit is 60 seconds. A non-zero exit code marks the run as failed, but lines already printed are kept.
+- Printing the same record again is fine: the bridge removes duplicates by `id`.
 
-**不想写插件**的程序，也可以直接把同样格式的行追加到 `~/.weiming/inbox/<任意名>.jsonl`，额度桥会读取新增部分。
+Programs that **don't want to be a plugin** can append the same lines to `~/.weiming/inbox/<any name>.jsonl`. The bridge reads what is new.
 
-### 3. 行类型
+### 3. Line types
 
-每行都有 `type`。未知 `type` 和未知字段一律忽略。
+Every line has a `type`. Unknown types and unknown fields are ignored.
 
-#### `usage`：一次模型调用的 token
+#### `usage`: tokens of one model call
 
 ```json
 {"type":"usage","id":"crush:ses_01:msg_07","ts":"2026-12-17T13:04:00+08:00",
@@ -76,72 +87,92 @@
  "input":1200,"output":340,"cacheRead":56000,"cacheWrite":0}
 ```
 
-| 字段 | 必填 | 说明 |
+| Field | Required | Description |
 |---|---|---|
-| `id` | 是 | 全局稳定唯一（建议 `插件id:会话:消息`）。同一 `id` 再次出现时，token 总数更大的那条生效（流式写入会多次输出同一条消息） |
-| `ts` | 是 | ISO 8601 或 Unix 秒 |
-| `tool` | 是 | 工具 id，如 `claude-code`、`codex`、`opencode` |
-| `provider` | 否 | 模型厂商，如 `anthropic`、`openai`、`deepseek`、`moonshot`、`zhipu`、`qwen`、`ollama`。缺省时额度桥按模型名推断 |
-| `model` | 是 | 工具记录里的原始模型名，原样给出，不要自己缩写 |
-| `input` / `output` / `cacheRead` / `cacheWrite` | 否 | 非负整数，缺省为 0。推理 token 算进 `output` |
-| `total` | 否 | 只有总数、没有拆分时填这个（会被标为「只报告了总量」） |
-| `cost` + `currency` | 否 | 工具自己报告的实际费用（如 `0.0123`, `"USD"`）。给了就以它为准，不再按价格表估 |
-| `local` | 否 | `true` 表示本地模型，只计 token 不计费用 |
+| `id` | Yes | Globally unique and stable (suggested: `plugin-id:session:message`). If an `id` appears again, the line with the larger token total wins, because streaming writes the same message several times |
+| `ts` | Yes | ISO 8601 or Unix seconds |
+| `tool` | Yes | Tool id, such as `claude-code`, `codex` or `opencode` |
+| `provider` | No | Model provider, such as `anthropic`, `openai`, `deepseek`, `moonshot`, `zhipu`, `qwen` or `ollama`. Inferred from the model name if missing |
+| `model` | Yes | The model name exactly as the tool recorded it. Don't shorten it |
+| `input` / `output` / `cacheRead` / `cacheWrite` | No | Non-negative integers, default 0. Count reasoning tokens in `output` |
+| `total` | No | Use this when only a total is known, with no split. It is marked as "total only" |
+| `cost` + `currency` | No | The actual cost the tool reported (such as `0.0123`, `"USD"`). It replaces the estimate |
+| `local` | No | `true` for a local model: tokens are counted, cost is not |
 
-#### `quota`：一个额度
+#### `quota`: one limit
 
 ```json
 {"type":"quota","id":"claude-code.5h","tool":"claude-code","provider":"anthropic",
- "label":"5 小时","kind":"window","usedPercent":40,"resetAt":"2026-12-17T16:00:00+08:00",
+ "label":"5h","kind":"window","usedPercent":40,"resetAt":"2026-12-17T16:00:00+08:00",
  "windowSeconds":18000,"plan":"Max","readAt":"2026-12-17T13:04:00+08:00"}
 ```
 
-| 字段 | 必填 | 说明 |
+| Field | Required | Description |
 |---|---|---|
-| `id` | 是 | 稳定 id，用户在 App 里的选择和排序靠它记住 |
-| `tool` / `provider` | 是 / 否 | 同上 |
-| `label` | 是 | 短名称，如「5 小时」「本周」「Fable 本周」「余额」。App 会按自己的界面语言重写其中的窗口词（「5 小时 / 5h / 5 hours」「本周 / week / weekly」），只保留前面的名字（如 Fable），所以中文、英文都可以；窗口长短以 `windowSeconds` 和 id 后缀（`.5h` / `.week`）为准，不看这里的文字 |
-| `kind` | 是 | `window`（时间窗口百分比）、`balance`（余额）、`count`（次数） |
-| `usedPercent` | window 必填 | 0–100 |
-| `resetAt` / `windowSeconds` | 否 | 下次重置时间 / 窗口长度 |
-| `balance` | balance 必填 | `{"amount":23.5,"currency":"CNY"}`，可加 `"total"` |
-| `count` | count 必填 | `{"used":30,"limit":100}` |
-| `plan` | 否 | 套餐名，如 `Max`、`Pro` |
-| `readAt` | 是 | 这个数字是什么时候读到的（不是插件运行时间） |
-| `estimated` | 否 | `true` 表示是估算值（如按本地记录推算的次数） |
+| `id` | Yes | Stable id. The app remembers the user's selection and order by it |
+| `tool` / `provider` | Yes / No | As above |
+| `label` | Yes | Short name, such as "5h", "week", "Fable week" or "Balance". The app rewrites the window word (`5h` / `5 hours` / `5 小时`, `week` / `weekly` / `本周`) in its own language and keeps the name in front of it (such as Fable), so English and Chinese both work. The window itself is taken from `windowSeconds` and the id suffix (`.5h` / `.week`), not from this text |
+| `kind` | Yes | `window` (percentage of a time window), `balance` or `count` |
+| `usedPercent` | For `window` | 0–100 |
+| `resetAt` / `windowSeconds` | No | Next reset / window length in seconds. The app currently knows two windows, "5 hours" and "week": up to 6 hours is shown as 5 hours, anything longer as a week |
+| `balance` | For `balance` | `{"amount":23.5,"currency":"CNY"}`, optionally with `"total"`. The app currently shows only balances that have a `total` |
+| `count` | For `count` | `{"used":30,"limit":100}`, both required |
+| `account` / `accountName` | No | For several accounts of the same tool, see below |
+| `plan` | No | Plan name, such as `Max` or `Pro` |
+| `readAt` | Yes | When this number was read (not when the plugin ran) |
+| `estimated` | No | `true` if the number is an estimate, for example a count derived from local records |
 
-#### `model`：模型显示名（可选）
+If several sources report the same `id`, the one with the latest `readAt` is used. Quotas without a new reading for 14 days are no longer sent to the phone.
+
+**Several accounts.** When two accounts are signed in to the same tool, their quotas have the same `id`. Tell them apart with `account`:
+
+```json
+{"type":"quota","id":"claude-code.5h","tool":"claude-code","label":"5h","kind":"window","usedPercent":22,"readAt":1797500000}
+{"type":"quota","id":"claude-code.5h","tool":"claude-code","label":"5h","kind":"window","usedPercent":52,"readAt":1797500000,
+ "account":"acct_8f2c","accountName":"Work"}
+```
+
+- **Leave `account` out for the main account** (`"default"` also means the main account). That is the one signed in to the tool's default config folder. This is what lets readings from different sources merge.
+- `account` is a stable, unique identifier of up to 512 characters, such as the tool's internal account id. The bridge keeps only a hash of it; the original is neither stored nor uploaded.
+- `accountName` is a short name **the user chose**, up to 12 characters, shown on the phone. Names containing `@` are dropped. Don't use email addresses or real names.
+- The bridge numbers the accounts of each tool: the main one is 1, others start at 2. The second line above reaches the phone as `claude-code.2.5h` and is shown as "Claude Work 5h", or "Claude Acct2 5h" without a name.
+- Users can rename accounts with `python quota_bridge.py accounts --tool claude-code --account 2 --name Work`. That takes precedence over `accountName`.
+- Up to 20 accounts per tool. `usage` lines have no account; usage from all accounts is counted together.
+
+#### `model`: model display name (optional)
 
 ```json
 {"type":"model","model":"qwen3-coder:30b-a3b-q4_K_M","name":"Qwen3 Coder 30B","short":"Qwen3 Coder","tiny":"Q3C","local":true}
 ```
 
-不提供时由额度桥自动生成（见第三部分）。
+Without it, the bridge generates the names (see part 3).
 
-#### `price`：价格（可选）
+#### `price`: price (optional)
 
 ```json
 {"type":"price","model":"deepseek-v4.1-flash","currency":"CNY","perMTok":{"input":1,"output":4,"cacheRead":0.1,"cacheWrite":1}}
 ```
 
-单位是每百万 token。优先级：记录自带 `cost` > 用户在额度桥里设置的价格 > 插件提供的价格 > 内置价格表。都没有时记为「未定价」，只统计 token，不当作免费。
+Prices are per million tokens. Order of precedence: `cost` on the record > prices the user set in the bridge > prices from plugins > the built-in price list. With none of these, the model is marked "unpriced": tokens are counted, and it is not treated as free.
 
-### 4. 隐私
+### 4. Privacy
 
-额度桥只保留本协议列出的字段，其他字段（提示词、路径、账号、邮箱等）即使插件输出了也会丢弃，不会离开电脑。
+The bridge keeps only the fields listed here. Anything else a plugin prints (prompts, paths, email addresses and so on) is dropped and never leaves the computer. Only a hash of `account` is kept. `label`, `plan`, `accountName` and model names go to the phone as they are, so don't put personal information in them.
 
 ---
 
-## 第二部分：额度桥 → App（载荷 v2）
+## Part 2: Bridge → app (payload v2)
 
-### 传输
+The format is public, but only you can read your data: it is encrypted with your own key, which exists only on this computer and the phones you paired. `python quota_bridge.py payload` prints your own payload unencrypted, and [samples/payload-v2.sample.json](https://github.com/palelit/foregleam-bridge/blob/main/samples/payload-v2.sample.json) is a complete made-up sample.
 
-- 明文 JSON → `zlib` 原始 deflate（`wbits=-15`）→ 前面加 3 字节 `WM2` → AES-256-GCM 加密，格式 `nonce(12) || 密文 || tag(16)`（即 CryptoKit `SealedBox(combined:)`）。
-- 解密后以 `WM2` 开头的是 v2；以 `{` 开头的是旧版 v1（只有额度）。
-- 坚果云：文件路径同配对二维码里的 `path`。局域网：`GET /v2/payload`，`Authorization: Bearer <配对码>`，返回同样的加密二进制。
-- 密钥：base64url 编码的 32 字节，坚果云和局域网共用同一把。坚果云二维码里是 `k=`；局域网二维码 `weiming-quota:1?lan=<地址>:<端口>&t=<配对码>` 末尾也追加可选参数 `&k=<密钥>`（旧版 App 忽略它），只用局域网的手机也能解 v2。配置里没有密钥时，显示配对二维码（`pair` / `--qr`）会生成一把并保存。
+### Transport
 
-### 结构
+- Plain JSON → raw deflate (`zlib`, `wbits=-15`) → 3-byte prefix `WM2` → AES-256-GCM, laid out as `nonce(12) || ciphertext || tag(16)` (CryptoKit's `SealedBox(combined:)`).
+- After decryption, `WM2` at the start means v2; `{` means the old v1 (quotas only).
+- Cloud drive: the file path is `path` in the pairing code. LAN: `GET /v2/payload` with `Authorization: Bearer <pairing code>` returns the same encrypted bytes.
+- Key: 32 bytes in base64url, shared by cloud drive and LAN. It is `k=` in the cloud drive code. The LAN code `weiming-quota:1?lan=<address>:<port>&t=<pairing code>` also ends with an optional `&k=<key>` (old app versions ignore it), so phones that only use the LAN can decrypt v2. If the config has no key yet, showing a pairing code (`pair` / `--qr`) creates and saves one.
+
+### Structure
 
 ```json
 {
@@ -177,98 +208,117 @@
 }
 ```
 
-- `days`：最近 35 天，按本地时区分天；每行是「某工具 × 某模型」当天的合计。`t` / `m` 是 `tools` / `models` 的下标。
-- `n`：只报告了总量、没有拆分的 token 数（不含在 `in/out/cr/cw` 里）。行的总 token = `in+out+cr+cw+n`。
-- `cost` + `cur`：该行费用及其原始货币（国产模型可能是 `CNY`）；`null` = 未定价。`est`：其中属于推算的部分。本地模型 `cost` 为 `0`，模型上 `local: true`。
-- App 负责按用户选的货币和银联汇率换算、按工具或按厂商分组、算今天 / 7 天 / 30 天。
-- 体积：35 天、十来个模型时，压缩后约 3–6 KB。
+- `quotas[].account`: `{"n":2,"name":"Work"}`, only with several accounts. `n` is the number; `name` is the user's name for it and is missing if there is none. The account name is already part of `label`.
+- `days`: the last 35 days in local time. Each row is one tool × one model for that day. `t` and `m` are indexes into `tools` and `models`.
+- `n`: tokens reported only as a total, with no split (not included in `in/out/cr/cw`). A row's total is `in+out+cr+cw+n`.
+- `cost` + `cur`: the row's cost in its original currency (Chinese models may be in `CNY`); `null` means unpriced. `est` is the part of it that is estimated. Local models have `cost` `0` and `local: true` on the model.
+- The app converts to the currency the user chose (UnionPay rates), groups by tool or provider, and sums up today / 7 days / 30 days.
+- Size: about 3–6 KB compressed for 35 days and a dozen models.
 
 ---
 
-## 第三部分：模型名归一和缩写（额度桥负责）
+## Part 3: Model names (done by the bridge)
 
-1. 清洗：去掉路由前缀（`openrouter/`、`anthropic/`、`bedrock/`…）、日期戳（`-20261101`、`@2026-11-01`）、`-latest`、`-preview`、`:free`、本地量化标记（`-q4_K_M`、`:q8_0`、`-gguf`）。
-2. 查内置别名表（如 `claude-opus-5-5` → Opus 5.5，`gpt-6.2-astra` → GPT-6.2 Astra）；插件的 `model` 行优先。
-3. 查不到时按「系列 + 版本 + 尺寸」生成，例如 `qwen3-coder-480b-a35b-instruct` → Qwen3 Coder 480B。
-4. 三档长度：`name`（完整）、`short`（≤ 12 字符，列表和中号组件）、`tiny`（≤ 6 字符，小组件和实时卡片）。锁屏圆形组件由 App 从 `tiny` 取 2–3 个字符。
-5. 同一份载荷里 `short` 或 `tiny` 重名时，自动多保留一段区分。
-6. App 里用户可以长按改名，以用户的名字为准（保存在手机上）。
+1. Clean up: remove routing prefixes (`openrouter/`, `anthropic/`, `bedrock/`…), dates (`-20261101`, `@2026-11-01`), `-latest`, `-preview`, `:free`, and local quantization tags (`-q4_K_M`, `:q8_0`, `-gguf`).
+2. Look it up in the built-in table (`claude-opus-5-5` → Opus 5.5, `gpt-6.2-astra` → GPT-6.2 Astra). `model` lines from plugins come first.
+3. If it isn't there, build a name from family + version + size: `qwen3-coder-480b-a35b-instruct` → Qwen3 Coder 480B.
+4. Three lengths: `name` (full), `short` (≤ 12 characters, for lists and medium widgets) and `tiny` (≤ 6 characters, for small widgets and Live Activities). For circular Lock Screen widgets the app takes 2–3 characters from `tiny`.
+5. If two `short` or `tiny` names in one payload are the same, one more part of the name is kept to tell them apart.
+6. Users can long-press to rename a model in the app. Their name wins and is stored on the phone.
 
 ---
 
-## 第四部分：外壳插件调用约定
+## Part 4: Command line
 
-Orca、Paseo、herdr、T3 Code 等外壳只通过命令行驱动额度桥，不直接读它的文件。所有命令都加 `--json`，stdout 只输出一个 JSON 对象（UTF-8），日志在 stderr；退出码 0 = `ok: true`。
+Hosts such as Orca, Paseo and herdr control the bridge only through its command line and never read its files. Add `--json` to every command: stdout is then a single JSON object (UTF-8), logs go to stderr, and exit code 0 means `ok: true`.
 
 ```
-python quota_bridge.py <命令> --json [--port 4188] [--no-lan] [--interval 120] [--dav-format v2|v1]
+python quota_bridge.py <command> --json [--port 4188] [--no-lan] [--interval 120] [--dav-format v2|v1]
 ```
 
-| 命令 | 作用 |
+| Command | What it does |
 |---|---|
-| `start` | 后台启动常驻服务。已在运行就不重复启动。pid 写在 `~/.weiming/bridge.pid`，日志在 `~/.weiming/bridge.log` |
-| `stop` | 停止后台服务（写 `~/.weiming/bridge.stop` 让它自己退出，15 秒不退再结束进程） |
-| `status` | 是否在运行、各插件上次运行结果、上次上传、坚果云 / 局域网是否已配置。不含密码、密钥和配对码 |
-| `pair` | 配对信息：二维码内容字符串（外壳自己渲染）和局域网地址。不加 `--json` 时在终端画二维码（同 `--qr`） |
-| `watchdog` | 服务不在就拉起，在就什么都不做。给计划任务 / 外壳定时调用；额度桥自己不安装计划任务 |
-| `sync [--wait 秒]` | 让后台服务马上把所有插件跑一遍并强制上传（「立即同步」）。设置了坚果云时等上传结果，默认最多 90 秒，`--wait 0` 不等 |
-| `webdav-setup` | 非交互设置 WebDAV 网盘：从 **stdin** 读 `{"provider": "jianguoyun|koofr|custom", "base": "（custom 时的 https 地址）", "user": "...", "password": "...", "path": "weiming/quota.dat"}`（`path` 可省，默认 `weiming/quota.dat`；以 `.bin` 结尾会自动改成 `.dat`，因为 Koofr 下载不了 .bin），先用 PROPFIND 验证，通过才写进配置，没有密钥就生成一把。账号密码不放命令行参数（进程列表看得到），返回值里也不回显。正在运行的服务会在几秒内读到新配置并开始上传 |
+| `start [--upgrade]` | Starts the background service, unless it is already running. With `--upgrade`, a running copy older than this one is replaced. The pid is in `~/.weiming/bridge.pid`, the log in `~/.weiming/bridge.log` |
+| `stop` | Stops the service (writes `~/.weiming/bridge.stop` so it exits by itself, and ends the process after 15 seconds if it doesn't) |
+| `status` | Whether it is running, each plugin's last result, the last upload, and whether cloud drive / LAN are set up. No passwords, keys or pairing codes |
+| `pair [--svg] [--matrix]` | Pairing information: the QR code's text (the host draws it) and LAN addresses. Without `--json` it draws the code in the terminal (same as `--qr`) |
+| `watchdog` | Starts the service if it isn't running, otherwise does nothing. For schedulers and host timers; the bridge never installs a scheduled task itself |
+| `sync [--wait seconds]` | Makes the service run every plugin now and upload ("Sync now"). With a cloud drive it waits for the upload, up to 90 seconds by default; `--wait 0` doesn't wait |
+| `webdav-setup` | Sets up a WebDAV drive without prompts. Reads `{"provider": "jianguoyun\|koofr\|custom", "base": "(https address, for custom)", "user": "...", "password": "...", "path": "weiming/quota.dat"}` from **stdin**. `path` is optional and defaults to `weiming/quota.dat`; `.bin` is changed to `.dat` because Koofr can't download .bin files. The settings are checked with PROPFIND and saved only if that works, and a key is created if there is none. Credentials are never command-line arguments (visible in process lists) and are never echoed back. A running service picks up the new settings within seconds. Hosts that can't write to stdin can use `--input-file file`, which is deleted right after reading |
+| `dirs [--tool tool --add folder \| --remove folder]` | Extra data folders. When one tool has a config folder per account, add the ones other than the default so their **usage** is read. Tools: `claude-code`, `codex`, `antigravity`, `opencode`; up to 20 folders each |
+| `accounts [--tool tool --account number --name name \| --forget]` | Accounts that have **quotas**: list, name (an empty name restores the default) or remove |
+| `lang [--set auto\|zh\|en]` | Language of messages. `auto` uses the host's `WEIMING_HOST_LANG` environment variable, then the system language |
 
-旧的参数形式（`--setup-webdav`、`--once`、`--qr`、`--no-lan`、不带命令时前台运行）继续可用。`--setup-webdav` 要输入密码，是交互式的，外壳应打开一个终端运行它。
+The older flags (`--setup-webdav`, `--once`, `--qr`, `--no-lan`, or no command to run in the foreground) still work. `--setup-webdav` asks for a password interactively, so hosts should open a terminal for it.
 
-### 返回结构
+### Results
 
-`start` / `watchdog`：
+`start` / `watchdog`:
 
 ```json
-{"ok": true, "started": true, "running": true, "pid": 12345, "message": "已启动", "lan": true, "lanError": null}
+{"ok": true, "started": true, "running": true, "pid": 12345, "message": "Started", "lan": true, "lanError": null}
 ```
 
-- 已在运行：`"started": false, "message": "已经在运行"`（`watchdog` 是 `"在运行，什么都不做"`）。
-- 失败：`"ok": false`，`error` 取值 `port-in-use`（局域网端口被占用，换 `--port` 或加 `--no-lan`）、`not-started`、`spawn-failed`。
+- Already running: `"started": false`.
+- Failed: `"ok": false`, with `error` set to `port-in-use` (the LAN port is taken; use another `--port` or add `--no-lan`), `not-started` or `spawn-failed`.
 
-`stop`：`{"ok": true, "stopped": true, "running": false, "message": "已停止"}`；本来就没运行时 `"stopped": false`。
+`stop`: `{"ok": true, "stopped": true, "running": false, "message": "Stopped"}`. If it wasn't running, `"stopped": false`.
 
-`sync`：`{"ok": true, "requested": true, "message": "已上传", "upload": {"at": "…", "ok": true, "http": 201, "bytes": 4380}}`；服务没在跑时 `"error": "not-running"`，等不到上传结果时 `"error": "timeout"`。
+`sync`: `{"ok": true, "requested": true, "message": "Uploaded", "upload": {"at": "…", "ok": true, "http": 201, "bytes": 4380}}`. `error` is `not-running` if the service isn't running, `timeout` if no upload result arrived in time, or the reason the upload failed (`rate`, `auth`, `http`).
 
-`webdav-setup`：`{"ok": true, "configured": true, "path": "weiming/quota.dat", "message": "坚果云已设置"}`；失败时 `error` 取值 `missing`（没填）、`auth`（账号或应用密码不对，带 `http`）、`http`、`network`、`bad-path`。
+`webdav-setup`: `{"ok": true, "configured": true, "path": "weiming/quota.dat", "provider": "koofr", "providerName": "Koofr", "message": "Koofr is set up"}`. On failure `error` is `missing` (a field is empty), `auth` (wrong account or app password, with `http`), `rate` (the drive is rate limiting), `http`, `network`, `bad-url` or `bad-path`.
 
-`status`：
+`dirs`: `{"ok": true, "dirs": [{"tool": "claude-code", "name": "Claude Code", "path": "…", "exists": true}], "tools": [{"id": "claude-code", "name": "Claude Code", "hint": "…"}]}`. Adding returns `path` (choosing a subfolder such as `projects` moves up one level) and `files`, the number of record files found. On failure `error` is `bad-tool`, `missing`, `bad-dir`, `default` (already read), `exists`, `too-many` or `not-found`.
+
+`accounts`: `{"ok": true, "accounts": [{"tool": "claude-code", "toolName": "Claude", "account": 2, "main": false, "name": "Work", "shownName": "Work", "quotas": 3}]}`. `name` is `null` if there is none. On failure `error` is `bad-name` (contains `@`) or `not-found`.
+
+`lang`: `{"ok": true, "setting": "auto", "effective": "en"}`.
+
+`status`:
 
 ```json
 {
-  "version": "2.0.0", "running": true, "pid": 12345,
+  "version": "2.0.0", "build": {…}, "runningBuild": {…}, "running": true, "pid": 12345,
   "startedAt": "2026-12-17T13:00:00+08:00", "heartbeat": "2026-12-17T13:06:00+08:00",
   "home": "C:\\Users\\…\\.weiming",
-  "webdav": {"configured": true, "path": "weiming/quota.dat", "format": "v2",
-             "lastUpload": {"at": "2026-12-17T13:04:00+08:00", "ok": true, "http": 201, "format": "v2", "bytes": 4380}},
+  "webdav": {"configured": true, "path": "weiming/quota.dat", "provider": "koofr", "providerName": "Koofr", "format": "v2",
+             "lastUpload": {"at": "2026-12-17T13:04:00+08:00", "ok": true, "http": 201, "format": "v2", "bytes": 4380,
+                            "reason": null, "retryAt": null, "message": "Uploaded to Koofr"}},
   "lan": {"configured": true, "listening": true, "port": 4188, "error": null, "addresses": ["192.168.1.20"]},
   "encryption": {"configured": true},
+  "extraDirs": [], "dirTools": [{"id": "claude-code", "name": "Claude Code", "hint": "…"}],
+  "accounts": [{"tool": "claude-code", "toolName": "Claude", "account": 1, "main": true, "name": null, "shownName": "Main account", "quotas": 3}],
+  "lang": {"setting": "auto", "effective": "en"},
   "plugins": [
     {"id": "claude-code", "kind": "builtin", "provides": ["usage"], "enabled": true, "ok": true,
-     "lastRun": "2026-12-17T13:05:00+08:00", "lastOk": "2026-12-17T13:05:00+08:00", "message": "12 行"}
+     "lastRun": "2026-12-17T13:05:00+08:00", "lastOk": "2026-12-17T13:05:00+08:00", "message": "12 lines",
+     "records": 12345, "latest": "2026-12-17T13:04:50+08:00", "quotas": 0}
   ]
 }
 ```
 
-- `running` 由 pid 文件里的进程是否存活、心跳（每 15 秒）是否在 90 秒内共同判断。
-- `plugins[].kind`：`builtin` / `external` / `inbox`；`ok: null` 表示还没运行过。`message` 是给人看的简短说明，不要解析。
-- `lan.error`：服务在跑但局域网端口没打开时的原因（这时坚果云上传照常）。
+- `build` describes this copy of the code, `runningBuild` the one that is running. If they differ, another copy is running; `start --upgrade` replaces it if it is older.
+- `webdav.lastUpload.reason` says why an upload failed: `rate` (rate limited; retried after `retryAt`), `auth` (account or password rejected; automatic uploads pause until the settings change or the user syncs manually) or `http`.
+- `extraDirs`, `dirTools` and `accounts` are the same as in the `dirs` and `accounts` commands. `extraDirs[].path` is a local path; don't send it anywhere.
+- `plugins[].records` and `quotas` are totals in the ledger; `latest` is the time of the newest usage record.
+- `running` is true if the process in the pid file is alive and its heartbeat (every 15 seconds) is less than 90 seconds old.
+- `plugins[].kind` is `builtin`, `external` or `inbox`. `ok: null` means it hasn't run yet. `message` is for people; don't parse it.
+- `lan.error` says why the LAN port isn't open although the service is running. Cloud drive uploads still work.
 
-`pair`（加 `--svg` 时 `webdav` 和 `lan` 里各多一个 `svg` 字段，是二维码的 SVG 文本，需要 Python 装了 `qrcode`，否则为 `null`）：
+`pair` (`--svg` adds `svg` to `webdav` and `lan`, the QR code as SVG text, which needs Python's `qrcode` package and is `null` without it; `--matrix` adds `matrix`, the code as rows of `0`/`1`, for hosts that can't show SVG):
 
 ```json
 {"webdav": {"configured": true, "qr": "weiming-quota:1?dav=…&path=…&u=…&p=…&k=…"},
  "lan": {"qr": "weiming-quota:1?lan=192.168.1.20:4188&t=123456", "port": 4188, "addresses": ["192.168.1.20"]}}
 ```
 
-`webdav.qr` 里有坚果云应用密码和解密密钥，`lan.qr` 末尾的 `&k=` 也是解密密钥：外壳只能把它们画成二维码给用户扫，不要写进日志、不要上传。没设置坚果云时 `webdav.qr` 为 `null`。配置里还没有密钥时，`pair` 会生成一把并保存（坚果云和局域网共用）；服务端 `/v2/payload` 在没有密钥时返回 503。
+`webdav.qr` contains the drive's app password and the decryption key, and `&k=` at the end of `lan.qr` is the decryption key too. Hosts may only draw them as QR codes for the user to scan: never log or upload them. `webdav.qr` is `null` if no cloud drive is set up. If the config has no key yet, `pair` creates and saves one, shared by cloud drive and LAN. Without a key the service answers `/v2/payload` with 503.
 
-### 其他命令
+### Other commands
 
-- `payload [--out 文件]`：把所有插件跑一遍，输出 v2 明文载荷（调试和 App 开发用，不加密，但同样只含白名单字段）。
-- `serve`：前台运行常驻服务（`start` 在后台运行的就是它）。
+- `payload [--out file]`: runs every plugin and prints the plain v2 payload, for debugging and app development. It is not encrypted but contains only the fields listed here.
+- `serve`: runs the service in the foreground (this is what `start` runs in the background).
 
-### 附：内置插件额外字段
+### Appendix: extra fields of built-in plugins
 
-内置插件（进程内运行）的 `usage` 行可以多带几个计价细节，外部插件给了也会被忽略：`cacheWrite1h`（`cacheWrite` 里属于 1 小时缓存的部分，按输入价 2 倍计）、`tier`（`standard` / `fast` / `flex`，Codex 服务档位）、`speed`（`fast`）、`priorCost` + `priorEstimated`（从 herdr-quota 账本导入的只有总数的旧记录当时已算好的美元费用）。
+Built-in plugins run inside the bridge, and their `usage` lines may carry a few more pricing details. They are ignored if an external plugin sends them: `cacheWrite1h` (the part of `cacheWrite` in the 1-hour cache, priced at twice the input price), `tier` (`standard` / `fast` / `flex`, Codex service tier), `speed` (`fast`), and `priorCost` + `priorEstimated` (the USD cost already calculated for old total-only records imported from the herdr-quota ledger).

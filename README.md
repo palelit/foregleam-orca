@@ -25,7 +25,7 @@ By default the bridge keeps running after Orca quits; you can change that in the
 
 - **Only to you:** your own WebDAV drive (Koofr, Jianguoyun or any other), or your phone on the same Wi-Fi. There is no Foregleam server.
 - **Encrypted** with AES-256-GCM before upload.
-- **What is sent:** quota percentages, reset times, plan names, token counts and estimated cost by day (today also by hour), and model names. Prompts, conversations, file paths, accounts and email addresses are never sent. `bridge/PROTOCOL.md` lists every field.
+- **What is sent:** quota percentages, reset times, plan names, token counts and estimated cost by day (today also by hour), model names, and the short names you give your accounts. Prompts, conversations, file paths, account IDs and email addresses are never sent. `bridge/PROTOCOL.md` lists every field.
 - **No analytics or telemetry.**
 - **Your drive's account and app password** are stored only in `~/.weiming-bridge.json` on this computer.
 - **Gemini plan name:** when your quota data has no plan name, the bridge runs your own installed `agy` in the background once a day to read it. No prompt is sent and no quota is used; `agy` contacts Google as it normally does. To turn this off, add `"disabledPlugins": ["agy-plan"]` to `~/.weiming-bridge.json`.

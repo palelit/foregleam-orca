@@ -18,7 +18,7 @@ import secrets
 import zlib
 from pathlib import Path
 
-from . import VERSION, models, pricing
+from . import VERSION, accounts, models, pricing
 from .ledger import RECORD_COLUMNS, Ledger
 from .util import DAY_MS, iso_local, local_tz_name, now_ms
 
@@ -266,6 +266,13 @@ def build(ledger: Ledger, home: Path, tools_info: dict | None = None, now: int |
         tools.append(entry)
     tool_index = {t["id"]: i for i, t in enumerate(tools)}
 
+    # ---- 多账号：账号名拼进额度名
+    account_names, shorts = ledger.accounts(), {t["id"]: t["short"] for t in tools}
+    for q in quotas:
+        n = q.get("acct", accounts.MAIN)
+        q["accountName"] = account_names.get((q["tool"], n))
+        q["label"] = accounts.label(q["label"], shorts[q["tool"]], n, q["accountName"])
+
     # ---- 按天
     day_rows = {d.isoformat(): [] for d in days}
     for (day, tool, mid, cur), g in sorted(groups.items(), key=lambda kv: (kv[0][0], tool_index[kv[0][1]],
@@ -333,7 +340,7 @@ def _merge_quotas(ledger: Ledger, now: int) -> list:
             q["plan"] = plans[qid][1]
         out.append(q)
     order = {t: i for i, t in enumerate(TOOL_ORDER)}
-    out.sort(key=lambda q: (order.get(q["tool"], 99), q["tool"], q.get("windowSeconds") or 10 ** 9, q["id"]))
+    out.sort(key=lambda q: (order.get(q["tool"], 99), q["tool"], q.get("acct", accounts.MAIN), q.get("windowSeconds") or 10 ** 9, q["id"]))
     return out
 
 
@@ -351,6 +358,10 @@ def _quota_out(q: dict) -> dict:
         out["windowSeconds"] = q["windowSeconds"]
     if q.get("plan"):
         out["plan"] = q["plan"]
+    if q.get("acct") or q.get("accountName"):
+        out["account"] = {"n": q.get("acct", accounts.MAIN)}
+        if q.get("accountName"):
+            out["account"]["name"] = q["accountName"]
     out["readAt"] = iso_local(q["readAt"])
     if q.get("estimated"):
         out["estimated"] = True

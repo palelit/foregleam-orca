@@ -5,10 +5,12 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 
+from .accounts import clean_name
 from .util import parse_ts
 
 PLUGIN_ID = re.compile(r"^[a-z0-9-]{1,32}$")
@@ -130,11 +132,9 @@ def normalize_quota(line: dict) -> dict | None:
     else:
         cnt = line.get("count") if isinstance(line.get("count"), dict) else {}
         used, limit = _number(cnt.get("used"), 0), _number(cnt.get("limit"), 0)
-        if used is None:
+        if used is None or limit is None:  # App 要求两个都有，少一个整份数据都读不了
             return None
-        q["count"] = {"used": used}
-        if limit is not None:
-            q["count"]["limit"] = limit
+        q["count"] = {"used": used, "limit": limit}
     reset = parse_ts(line.get("resetAt"))
     if reset is not None:
         q["resetAt"] = reset
@@ -146,6 +146,12 @@ def normalize_quota(line: dict) -> dict | None:
         q["plan"] = plan
     if line.get("estimated") is True:
         q["estimated"] = True
+    account = _text(line.get("account"), 512)
+    if account and account.lower() != "default":  # 只留摘要：原文可能是邮箱或账号 id
+        q["account"] = hashlib.sha256(f"{tool}\0{account}".encode("utf-8")).hexdigest()[:24]
+    name = clean_name(line.get("accountName"))
+    if name:
+        q["accountName"] = name
     return q
 
 

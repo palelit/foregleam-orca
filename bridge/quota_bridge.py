@@ -20,6 +20,7 @@
     start | stop | status | pair [--svg] | watchdog | sync | webdav-setup（账号密码从 stdin 或 --input-file 读 JSON）
     pair --json [--svg] [--matrix]   # 二维码内容；--matrix 给出点阵
     dirs [--tool 工具 --add 目录 | --remove 目录]   # 手动添加的数据目录（一个账号一个配置目录时用）
+    accounts [--tool 工具 --account 编号 --name 名字 | --forget]   # 同一工具多个账号的额度：列出、起名、删除
     lang [--set auto|zh|en]   # 界面语言（auto：外壳给的 WEIMING_HOST_LANG，再看系统语言）
 其他：
     payload [--out 文件]   # 跑一遍插件，打印 / 保存 v2 明文载荷
@@ -52,7 +53,7 @@ from weiming_bridge.transport import DEFAULT_PATH, dav_request, resolve_base  # 
 from weiming_bridge.util import weiming_home  # noqa: E402
 
 ENTRY = Path(__file__).resolve()
-COMMANDS = ("serve", "start", "stop", "status", "pair", "watchdog", "payload", "sync", "webdav-setup", "dirs", "lang")
+COMMANDS = ("serve", "start", "stop", "status", "pair", "watchdog", "payload", "sync", "webdav-setup", "dirs", "accounts", "lang")
 
 
 def emit(obj: dict, as_json: bool, text: str | None = None) -> None:
@@ -166,7 +167,10 @@ def main() -> None:
     ap.add_argument("--input-file", help=L("webdav-setup：从这个 JSON 文件读账号密码（读完立刻删除），给没法写 stdin 的外壳用", "webdav-setup: read credentials from this JSON file (deleted right after), for hosts that cannot write stdin"))
     ap.add_argument("--wait", type=float, default=90, help=L("sync：等上传结果的秒数（0 = 不等）", "sync: seconds to wait for the upload (0 = don't wait)"))
     ap.add_argument("--upgrade", action="store_true", help=L("start：在跑的额度桥比这份代码旧就换成这份", "start: replace a running bridge that is older than this copy"))
-    ap.add_argument("--tool", help="dirs：claude-code | codex | antigravity | opencode")
+    ap.add_argument("--tool", help=L("dirs、accounts：工具 id，如 claude-code", "dirs, accounts: tool id, such as claude-code"))
+    ap.add_argument("--account", type=int, metavar="N", help=L("accounts：账号编号（1 是主账号）", "accounts: account number (1 is the main account)"))
+    ap.add_argument("--name", help=L("accounts：给账号起名，会显示在手机上；留空恢复默认", "accounts: name the account, shown on your phone; empty restores the default"))
+    ap.add_argument("--forget", action="store_true", help=L("accounts：删除这个账号的额度和名字", "accounts: remove this account's quotas and name"))
     ap.add_argument("--add", metavar="DIR", help=L("dirs：添加一个数据目录", "dirs: add a data folder"))
     ap.add_argument("--set", choices=("auto", "zh", "en"), help=L("lang：设置界面语言", "lang: set the interface language"))
     ap.add_argument("--remove", metavar="DIR", help=L("dirs：移除一个手动添加的目录", "dirs: remove an added folder"))
@@ -243,6 +247,27 @@ def main() -> None:
             print(result["message"])
             for d in result.get("dirs", []):
                 print(f"  {d['name']}: {d['path']}" + ("" if d["exists"] else L("（目录不在了）", " (folder is gone)")))
+        sys.exit(0 if result["ok"] else 1)
+    if cmd == "accounts":
+        from weiming_bridge import accounts
+        from weiming_bridge.ledger import Ledger
+        ledger = Ledger(home / "ledger.sqlite")
+        try:
+            if args.forget:
+                result = accounts.forget(ledger, args.tool, args.account)
+            elif args.name is not None:
+                result = accounts.rename(ledger, args.tool, args.account, args.name)
+            else:
+                result = {"ok": True, "accounts": accounts.listing(ledger)}
+                result["message"] = L(f"{len(result['accounts'])} 个账号", f"{len(result['accounts'])} accounts")
+        finally:
+            ledger.close()
+        if args.json:
+            emit(result, True)
+        else:
+            print(result["message"])
+            for a in result.get("accounts", []):
+                print(f"  {a['tool']} {a['account']}: {a['shownName']}" + L(f"，{a['quotas']} 项额度", f", {a['quotas']} quotas"))
         sys.exit(0 if result["ok"] else 1)
     if cmd == "lang":
         result = set_lang(args.set) if args.set else {"ok": True, **lang_info()}

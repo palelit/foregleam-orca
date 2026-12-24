@@ -8,7 +8,8 @@ from pathlib import Path
 
 ID = "orca"
 
-# series key 形如 "local|claude|default|session"：agent | 窗口
+# series key 形如 "local|claude|default|session"：主机 | agent | 账号 | 窗口。
+# 账号是 default（系统里登录的那个）或 Orca 的内部账号 id
 SERIES = {
     ("claude", "session"): ("claude-code", "anthropic", "5h", "5 小时", 18000),
     ("claude", "weekly"): ("claude-code", "anthropic", "week", "本周", 604800),
@@ -38,9 +39,29 @@ def available() -> bool:
     return readings_path().exists()
 
 
-def lines_from(data: dict) -> list:
+def main_accounts(series: dict, known: dict) -> dict:
+    """每个 agent 哪个账号算主账号：有 default 就是它，没有就用最近读过的那个。定下来就不再变，免得手机上的额度换位置。"""
+    latest: dict = {}
+    for key, value in series.items():
+        parts = key.split("|")
+        points = value.get("points") if isinstance(value, dict) else None
+        if len(parts) < 4 or (parts[1], parts[3]) not in SERIES or not points or not isinstance(points[-1], list):
+            continue
+        at = points[-1][0] if points[-1] and isinstance(points[-1][0], (int, float)) else 0
+        seen = latest.setdefault(parts[1], {})
+        seen[parts[2]] = max(at, seen.get(parts[2], 0))
+    out = dict(known)
+    for agent, seen in latest.items():
+        if agent not in out:
+            out[agent] = "default" if "default" in seen else max(seen, key=lambda a: (seen[a], a))
+    return out
+
+
+def lines_from(data: dict, mains: dict | None = None) -> list:
     out = []
-    for key, series in (data.get("series") or {}).items():
+    all_series = data.get("series") or {}
+    mains = main_accounts(all_series, {}) if mains is None else mains
+    for key, series in all_series.items():
         parts = key.split("|")
         if len(parts) < 4 or not isinstance(series, dict):
             continue
@@ -52,9 +73,12 @@ def lines_from(data: dict) -> list:
         if reset_at is None or read_at is None:  # 没有重置时间的窗口（没用过）跳过
             continue
         tool, provider, suffix, label, window = mapped
-        out.append({"type": "quota", "id": f"{tool}.{suffix}", "tool": tool, "provider": provider, "label": label,
-                    "kind": "window", "usedPercent": used or 0, "resetAt": reset_at, "windowSeconds": window,
-                    "readAt": read_at})
+        line = {"type": "quota", "id": f"{tool}.{suffix}", "tool": tool, "provider": provider, "label": label,
+                "kind": "window", "usedPercent": used or 0, "resetAt": reset_at, "windowSeconds": window,
+                "readAt": read_at}
+        if parts[2] != mains.get(parts[1]):
+            line["account"] = "orca:" + parts[2]
+        out.append(line)
     return out
 
 
@@ -64,6 +88,14 @@ def run(ctx) -> dict:
         raise FileNotFoundError("找不到 Orca 的用量文件")
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
-    lines = lines_from(data if isinstance(data, dict) else {})
+    data = data if isinstance(data, dict) else {}
+    try:
+        known = json.loads(ctx.get_state("mains") or "{}")
+    except ValueError:
+        known = {}
+    mains = main_accounts(data.get("series") or {}, known)
+    if mains != known:
+        ctx.set_state("mains", json.dumps(mains, sort_keys=True))
+    lines = lines_from(data, mains)
     ctx.emit(lines)
     return {"records": len(lines)}

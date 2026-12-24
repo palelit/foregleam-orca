@@ -1,7 +1,7 @@
 {
  "version": "2.0.0",
- "bundledAt": "2026-12-24T12:56:36Z",
- "files": 33,
- "sha256": "e14a9e0317be9a576ea934122892402babf84e476ff56d73d31158502e286061",
+ "bundledAt": "2026-12-24T15:36:15Z",
+ "files": 35,
+ "sha256": "8b112280d6b6a81c06bf7b8141cd911de375d49abc6cd71d10defbe4fa93f20e",
  "source": "quota_bridge.py + weiming_bridge/"
 }
